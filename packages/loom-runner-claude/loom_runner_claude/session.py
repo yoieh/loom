@@ -216,6 +216,10 @@ class ClaudeSession:
         self.events: AsyncIterator[RunnerEvent] = self._iterate()
         self._reader = self._loop.create_task(self._run())
 
+    @property
+    def background_tasks(self) -> int:
+        return len(self._tasks)
+
     async def send(self, message: str, mode: DispatchMode, command_id: str | None = None) -> None:
         mode = DispatchMode(mode)
         self._check_open()

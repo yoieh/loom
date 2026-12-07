@@ -35,6 +35,7 @@ class FakeSession:
         self.fail_send: Exception | None = None
         self.fail_respond: Exception | None = None
         self.fail_interrupt: Exception | None = None
+        self.background_tasks = 0
         self._queue: asyncio.Queue = asyncio.Queue()
         self.events: AsyncIterator[RunnerEvent] = self._stream()
 

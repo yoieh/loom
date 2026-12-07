@@ -1117,5 +1117,20 @@ class IsGoneTest(unittest.TestCase):
             self.assertFalse(is_gone(1))
 
 
+class BackgroundTasksTest(SessionTest):
+    async def test_replay_counts_a_background_task_until_its_notification(self) -> None:
+        lines = stream_lines('interrupt-background')
+        session = await self.start()
+        self.assertEqual(session.background_tasks, 0)
+        await session.send('Run `sleep 60` in the background', DispatchMode.STEER)
+        self.process.feed(*lines[:3])
+        await eventually(lambda: session.background_tasks == 1)
+        self.process.feed(lines[3], lines[6])
+        await events_until(session, TurnResult)
+        self.assertEqual(session.background_tasks, 1)
+        self.process.feed(lines[7])
+        await eventually(lambda: session.background_tasks == 0)
+
+
 if __name__ == '__main__':
     unittest.main()

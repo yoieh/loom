@@ -595,13 +595,14 @@ permission, and any caller may launch a `person` thread.
 
 A start is never refused for lack of room. At most `agents_max` agent processes are live at once
 (see [`config.toml`](#configtoml)). A start that finds no free slot first puts the thread that
-has been `idle` longest to sleep (its process is closed and it goes to `sleeping`), then starts.
-Only when every live process is in a turn does the start wait, `queued`, in §4's order: a
-person's own words first, then agents' starts, then schedules, and the oldest first within each.
-A launch ranks by its caller, as `threads.send` does: a person's as a person's words, an agent's
-or an unverified caller's as an agent's start, a schedule's last; its first message keeps that
-rank after a restart.
-A thread `idle` for `idle_after` seconds goes to `sleeping` too; the next message resumes it.
+has been `idle` longest, among those whose agent runs no work it left in the background, to
+sleep (its process is closed and it goes to `sleeping`), then starts. Only when every live
+process is in a turn or still runs background work does the start wait, `queued`, in §4's order:
+a person's own words first, then agents' starts, then schedules, and the oldest first within
+each. A launch ranks by its caller, as `threads.send` does: a person's as a person's words, an
+agent's or an unverified caller's as an agent's start, a schedule's last; its first message
+keeps that rank after a restart. A thread `idle` for `idle_after` seconds goes to `sleeping`
+too, unless its agent still runs work it left in the background; the next message resumes it.
 
 **Concurrency keys.** A key lets one thread at a time work on something, such as one project
 manager per project (§15). Keys are global, not per project, so a key names its project. A launch
@@ -1882,10 +1883,13 @@ state in `threads.get` is the truth; events are a log to follow, kept 30 days (�
 A turn in the log runs `thread.state` (`running`), `turn.started`, `message.entered` for the
 message that starts the turn, any number of `turn.tool` and `turn.text`, `turn.result`, then
 `thread.state` (`idle`). A message steered into the running turn adds its own `message.entered`
-mid-turn, before the turn's shared `turn.result`. A turn that asks for permission also
-holds `request.opened`, then `thread.state` with `waiting: true`, and later `request.closed`,
-then `thread.state` with `waiting: false`. Text in events is written by the agent: show it as
-text, never as markup or terminal codes (§11). A client should skip event types it does not know.
+mid-turn, before the turn's shared `turn.result`. A turn the agent starts by itself, with no
+message (Claude does when a task it left in the background ends), runs `turn.started`, then
+`thread.state` (`running`), any number of `turn.tool` and `turn.text`, `turn.result`, then
+`thread.state` (`idle`), with no `message.entered`. A turn that asks for permission also holds
+`request.opened`, then `thread.state` with `waiting: true`, and later `request.closed`, then
+`thread.state` with `waiting: false`. Text in events is written by the agent: show it as text,
+never as markup or terminal codes (§11). A client should skip event types it does not know.
 
 ### `thread.state`
 
@@ -2239,7 +2243,7 @@ or more; every other value is a string.
 | `agent_base_url` | none | Given to the agent as `ANTHROPIC_BASE_URL`. |
 | `permission_mode` | `auto` | The mode for projects with none; one of the [permission modes](#permission-modes). |
 | `agents_max` | The available memory at start, less 2 GiB, divided by 350 MiB, at least 1 | How many agent processes may be live at once (§4). |
-| `idle_after` | `1200` | Seconds a thread may stay `idle` before it goes to `sleeping`. Loom checks every 30 s. |
+| `idle_after` | `1200` | Seconds a thread may stay `idle` before it goes to `sleeping`. Loom checks every 30 s. A thread whose agent still runs work it left in the background stays `idle`. |
 | `request_timeout` | `600` | Seconds a permission request may stay open before Loom denies it (see [`requests.respond`](#requestsrespond)). Loom checks every second. |
 | `codex_bin` | `codex` | The Codex program to run. When its directory holds `node`, that directory goes on the end of the agent's `PATH`. |
 | `codex_home` | none | Given to Codex as `CODEX_HOME`. |

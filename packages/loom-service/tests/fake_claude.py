@@ -7,6 +7,9 @@ from pathlib import Path
 ENDLESS = 'Never end this turn.'
 ASK = 'Ask for permission.'
 STEER = 'Wait for a steer.'
+BACKGROUND = 'Leave a task in the background.'
+END_BACKGROUND = 'End the background task.'
+TASK_ID = 'fake-task'
 STREAMS = Path(__file__).resolve().parents[2] / 'loom-runner-claude' / 'tests' / 'streams'
 STREAM = STREAMS / 'perm-tool.jsonl'
 STEER_STREAM = STREAMS / 'steer-replay.jsonl'
@@ -191,6 +194,22 @@ def steer(stdin, out, session: str | None, text: str) -> None:
         replayed(out, lines[cut:], session, steered)
 
 
+def leave_in_background(out, session: str | None, text: str) -> None:
+    emit(out, {'type': 'system', 'subtype': 'init', 'cwd': os.getcwd(), 'session_id': session,
+               'model': 'fake', 'permissionMode': 'auto'})
+    emit(out, {'type': 'system', 'subtype': 'task_started', 'task_id': TASK_ID,
+               'session_id': session, 'is_backgrounded': True})
+    emit(out, {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text,
+               'session_id': session, 'num_turns': 1, 'terminal_reason': 'completed'})
+    out.flush()
+
+
+def end_background(out, session: str | None) -> None:
+    emit(out, {'type': 'system', 'subtype': 'task_notification', 'task_id': TASK_ID,
+               'session_id': session, 'status': 'completed'})
+    out.flush()
+
+
 def main() -> None:
     cwd = os.getcwd()
     spawned = {'argv': sys.argv, 'cwd': cwd, 'env': dict(os.environ), 'pid': os.getpid()}
@@ -215,6 +234,11 @@ def main() -> None:
             if message_text(data) == STEER:
                 steer(stdin, out, session, STEER)
                 continue
+            if message_text(data) == BACKGROUND:
+                leave_in_background(out, session, BACKGROUND)
+                continue
+            if message_text(data) == END_BACKGROUND:
+                end_background(out, session)
             number += 1
             turn(out, session, number, message_text(data))
 

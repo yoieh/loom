@@ -78,7 +78,9 @@ Rules, each checked by a packaging test:
   (process alive, no turn) → `sleeping` (process ended, resumable) → `settled`. Any state can
   go to `failed`, with the reason. A `failed` thread can be settled (`threads.settle`), which
   keeps the reason; Loom itself never resumes or restarts it. `waiting` (a request is open, §8)
-  is a sub-state of `running`. A T3 thread maps T3's states onto the same names.
+  is a sub-state of `running`. A turn the agent starts by itself while `idle`, with no message
+  from Loom (Claude does when a task it left in the background ends), makes the thread `running`
+  too, and its `result` makes it `idle` again. A T3 thread maps T3's states onto the same names.
 - **Woken by a person.** A person's `threads.send` (from outside Loom, not a thread nor a
   schedule, §8 Requests) to a `settled` or `failed` thread wakes it: it goes back to
   `sleeping`, its reason and count of continuations are cleared, and the message resumes its
@@ -89,12 +91,17 @@ Rules, each checked by a packaging test:
   `agents_max` defaults to the machine's available memory at start, less 2 GiB, divided by
   350 MiB (about 60 on a 24 GB machine, about 15 on an 8 GB one); the config
   key overrides it.
-- **When memory is short**, the longest-idle `idle` thread is put to sleep first (stdin closed,
-  §73.13 row 8); a sleeping thread costs nothing and resumes in about 0.6 s. Only when every
-  live process is in a turn does a start wait, `queued`, in order: a person's own words first,
-  then agents' starts, then schedules; within a source, oldest first. Nothing is refused.
+- **When memory is short**, the longest-idle `idle` thread with no background work is put to
+  sleep first (stdin closed, §73.13 row 8); a sleeping thread costs nothing and resumes in about
+  0.6 s. A thread has background work while its agent still runs a task it left in the
+  background, as its runner reports it (§6); closing its process would end that task. Only when
+  every live process is in a turn or has background work does a start wait, `queued`, in order:
+  a person's own words first, then agents' starts, then schedules; within a source, oldest
+  first. Nothing is refused.
 - **Idle.** An `idle` thread with no turn for `idle_after` seconds (default 1200) goes to
-  `sleeping`; the next message resumes it.
+  `sleeping`; the next message resumes it. A thread with background work stays `idle` until its
+  last background task ends; then it goes at the next check once `idle_after` seconds have
+  passed since its last turn.
 - **Crashes.** A process that exits during a turn without a `result` makes the turn `failed`
   and the thread `sleeping`. Loom resumes it and posts "Your last turn was cut off; continue
   where you were." At most 3 such continuations in 5 minutes (as T3's
@@ -174,6 +181,12 @@ class RunnerSession(Protocol):
     async def close(self) -> None: ...                # stdin closed, SIGTERM after 5 s
 ```
 
+- **Background work.** A session may have a `background_tasks` attribute: the number of tasks
+  its agent left running in the background. `loom-runner-claude` counts a
+  `system`/`task_started` with `is_backgrounded: true` until the `task_notification` with the
+  same `task_id`. The orchestrator reads it before it puts an `idle` thread to sleep (§4). A
+  session without it, as Codex's and T3's are, has none. It is not a member of the
+  `RunnerSession` protocol, so a runner without it still meets the protocol.
 - **The command id.** The orchestrator passes `send` and `interrupt` the id of the Loom
   command they carry out (§4). For a message, it is `<command id>:<seq>`: the message's
   command id and its row's `seq` in `messages`. A task's result (`<child id>:result`) and a

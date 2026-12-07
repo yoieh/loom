@@ -113,6 +113,10 @@ def _reason(error: BaseException) -> str:
     return str(error) or type(error).__name__
 
 
+def _has_background_work(session: RunnerSession) -> bool:
+    return getattr(session, 'background_tasks', 0) > 0
+
+
 class Orchestrator:
     def __init__(self, store: Store, projects: Projects, runners: Mapping[str, Runner],
                  host: RunnerHost, *, stop_grace: float = 5.0, agents_max: int = 1000,
@@ -680,7 +684,8 @@ class Orchestrator:
                 if thread_id not in self._slots and thread_id not in self._starting]
 
     def _sleepable(self, thread_id: str) -> bool:
-        if thread_id not in self._sessions or thread_id in self._sleepers:
+        session = self._sessions.get(thread_id)
+        if session is None or thread_id in self._sleepers or _has_background_work(session):
             return False
         row = self._row(thread_id)
         return row['state'] == ThreadState.IDLE and not row['stop_requested']
@@ -718,7 +723,8 @@ class Orchestrator:
         try:
             session = self._sessions.get(thread_id)
             row = self._row(thread_id)
-            if session is None or row['state'] != ThreadState.IDLE or row['stop_requested']:
+            if (session is None or row['state'] != ThreadState.IDLE or row['stop_requested']
+                    or _has_background_work(session)):
                 return
             del self._sessions[thread_id]
             await self._close_session(session)
@@ -1099,6 +1105,9 @@ class Orchestrator:
             transition(self.store, tx, thread_id, ThreadState.IDLE)
             self._idle_since[thread_id] = self.store.clock()
             return True
+        elif (isinstance(event, TurnStarted) and state is ThreadState.IDLE
+              and not row['stop_requested']):
+            transition(self.store, tx, thread_id, ThreadState.RUNNING)
         elif isinstance(event, Exited) and state in (ThreadState.RUNNING, ThreadState.IDLE):
             transition(self.store, tx, thread_id, ThreadState.SLEEPING)
         return False
